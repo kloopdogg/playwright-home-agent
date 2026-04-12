@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 from dataclasses import dataclass
 
 
@@ -19,11 +20,6 @@ class Settings:
     foundry_model: str
     foundry_api_version: str
 
-    # Azure OpenAI
-    # azure_openai_endpoint: str
-    # azure_openai_deployment: str
-    # azure_openai_api_version: str
-
     # Azure Service Bus
     servicebus_namespace: str
     servicebus_task_topic: str
@@ -32,7 +28,7 @@ class Settings:
 
     # Playwright MCP
     playwright_mcp_command: str
-    playwright_mcp_extra_args: list[str]
+    playwright_mcp_extra_args: tuple[str, ...]
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -54,11 +50,6 @@ class Settings:
         foundry_project_endpoint = _require("FOUNDRY_PROJECT_ENDPOINT")
         foundry_model = _require("FOUNDRY_MODEL")
         foundry_api_version = os.environ.get("FOUNDRY_API_VERSION", "2024-12-01-preview").strip()
-        # azure_openai_endpoint = _require("AZURE_OPENAI_ENDPOINT")
-        # azure_openai_deployment = _require("AZURE_OPENAI_DEPLOYMENT")
-        # azure_openai_api_version = os.environ.get(
-        #     "AZURE_OPENAI_API_VERSION", "2024-12-01-preview"
-        # )
 
         servicebus_namespace = _require("SERVICEBUS_NAMESPACE")
         servicebus_task_topic = _require("SERVICEBUS_TASK_TOPIC")
@@ -67,7 +58,9 @@ class Settings:
 
         playwright_mcp_command = os.environ.get("PLAYWRIGHT_MCP_COMMAND", "npx").strip()
         raw_extra = os.environ.get("PLAYWRIGHT_MCP_EXTRA_ARGS", "").strip()
-        playwright_mcp_extra_args = raw_extra.split() if raw_extra else []
+        # shlex.split handles quoted arguments with spaces, e.g.
+        # --executable-path "/usr/bin/chromium browser"
+        playwright_mcp_extra_args = tuple(shlex.split(raw_extra)) if raw_extra else ()
 
         if missing:
             joined = ", ".join(missing)
