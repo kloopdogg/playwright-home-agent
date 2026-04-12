@@ -1,0 +1,25 @@
+[Unit]
+Description=Playwright Home Agent — AI web-scraping service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=playwright-agent
+WorkingDirectory=/opt/playwright-home-agent
+EnvironmentFile=/opt/playwright-home-agent/.env
+ExecStart=/opt/playwright-home-agent/.venv/bin/python -m playwright_home_agent
+Restart=always
+RestartSec=10
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/tmp
+
+# Ensure Node.js (for npx / @playwright/mcp) is on PATH
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/lib/node_modules/.bin
+
+[Install]
+WantedBy=multi-user.target

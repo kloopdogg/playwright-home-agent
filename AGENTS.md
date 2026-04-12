@@ -1,0 +1,147 @@
+# Agent Guidelines
+
+This file provides context for AI coding agents (and developers) working on the `playwright-home-agent` project.
+
+## Language & Runtime
+
+- **Python** (3.11+ recommended for `asyncio` compatibility on Raspberry Pi 4 / ARM64)
+- Dependency management via `pyproject.toml` (preferred) or `requirements.txt`
+- All new code should be async-first using `asyncio`
+
+## Key Dependencies
+
+| Package | Purpose |
+|---|---|
+| `agent-framework --pre` | Microsoft Agent Framework (MAF) — agent orchestration |
+| `mcp --pre` | MCP client support (`MCPStdioTool` for local Playwright MCP) |
+| `azure-servicebus` | Azure Service Bus receive/send |
+| `azure-identity` | Azure credential management (`ChainedTokenCredential` with `EnvironmentCredential` and `AzureCliCredential`) |
+| `python-dotenv` | Load `.env` for local development |
+
+Node.js is also required on the host to run the Playwright MCP server:
+```
+npm install -g @playwright/mcp
+```
+
+## Architecture Overview
+
+```
+Azure Service Bus
+  [topic subscription]
+        │
+        ▼
+  main.py (async loop)
+  ├── ServiceBusReceiver   ← receives task order messages
+  │       │
+  │       ▼
+  │   MAF Agent (agent_framework)
+  │   └── MCPStdioTool → @playwright/mcp (headless Chromium subprocess)
+  │       │
+  │       ▼
+  │   FoundryChatClient (model provider)
+  │
+  └── ServiceBusSender     → publishes natural language result
+```
+
+## Message Schema
+
+### Inbound task order
+
+JSON body on the Service Bus message:
+```json
+{
+  "url": "https://example.com",
+  "instruction": "Natural language description of what the agent should do"
+}
+```
+
+Required Service Bus message properties (set as application properties / message metadata):
+- `CorrelationId` — unique ID for this request, used to match the response
+- `SenderId` — identifier of the calling service or client
+
+### Outbound response
+
+The agent publishes to the shared response topic, echoing back both `CorrelationId` and `SenderId` as application properties so each sender's subscription filter can select only its own messages.
+
+JSON body:
+```json
+{
+  "result": "Agent's natural language response (may include markdown or JSON)",
+  "status": "success",
+  "correlation_id": "<echoed from inbound CorrelationId>"
+}
+```
+
+On failure:
+```json
+{
+  "status": "error",
+  "error": "Description of what went wrong",
+  "correlation_id": "<echoed from inbound CorrelationId>"
+}
+```
+
+### Response routing
+
+Each sender creates its own subscription on the response topic with a SQL filter, for example:
+```
+SenderId = 'my-service'
+```
+
+The agent echoes the inbound `SenderId` and `CorrelationId` back as application properties on every outbound message. This means:
+- The response topic is shared by all senders
+- No per-sender reply topics or dynamic routing are needed
+- Callers correlate responses to their original request using `CorrelationId`
+
+## Project Structure (intended)
+
+```
+playwright-home-agent/
+├── pyproject.toml
+├── .env.example
+├── README.md
+├── AGENTS.md
+├── src/
+│   └── playwright_home_agent/
+│       ├── __init__.py
+│       ├── main.py           # entry point, async service loop
+│       ├── agent.py          # MAF agent setup, MCPStdioTool wiring
+│       ├── messaging.py      # Azure Service Bus receive/send helpers
+│       └── config.py         # settings loaded from env vars
+├── tests/
+└── playwright-home-agent.service   # systemd unit file
+```
+
+## Environment Variables
+
+```
+FOUNDRY_PROJECT_ENDPOINT=https://<your-resource>.services.ai.azure.com/api/projects/Shared
+FOUNDRY_MODEL=<model-deployment-name>
+SERVICEBUS_NAMESPACE=<your-namespace>.servicebus.windows.net
+SERVICEBUS_TASK_TOPIC=<inbound-topic-name>
+SERVICEBUS_TASK_SUBSCRIPTION=<subscription-name>
+SERVICEBUS_RESPONSE_TOPIC=<outbound-topic-name>
+```
+
+Authentication uses `DefaultAzureCredential` — no connection strings needed when running on Azure or with managed identity. For local dev, `az login` or a service principal in `.env` works.
+Authentication uses a chained Azure credential: first `EnvironmentCredential`, then `AzureCliCredential` (see code). No connection strings are needed when running on Azure or with managed identity. For local dev, `az login` or a service principal in `.env` works.
+## Development Notes
+
+- Do **not** commit `.env` files — use `.env.example` as a template.
+- The Playwright MCP server launches as a subprocess (stdio transport). Ensure `@playwright/mcp` and the Playwright browsers are installed on the target machine before running.
+- For ARM64 (Raspberry Pi 4), verify that Playwright's bundled Chromium supports the architecture — using system Chromium may be needed instead.
+- Lock renewal for Service Bus messages should be handled for tasks that may take longer than the default lock duration (60s).
+- MAF's `MCPStdioTool` requires `pip install mcp --pre` in addition to `agent-framework`.
+
+## Model Provider
+
+This agent uses Foundry as the model provider, configured via `FOUNDRY_PROJECT_ENDPOINT` and `FOUNDRY_MODEL` environment variables. The agent is orchestrated using `agent_framework.Agent` and `agent_framework.foundry.FoundryChatClient`.
+
+## Authentication
+
+The agent uses a chained Azure credential for authentication:
+
+1. `EnvironmentCredential` (for service principal, managed identity, or .env)
+2. `AzureCliCredential` (for local development with `az login`)
+
+This is implemented using `ChainedTokenCredential` from `azure.identity`.
