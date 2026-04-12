@@ -43,12 +43,19 @@ class TestSettingsFromEnv:
         self._set_env(monkeypatch)
         s = Settings.from_env()
         assert s.playwright_mcp_command == "npx"
-        assert s.playwright_mcp_extra_args == []
+        # Extra args defaults to an empty tuple (immutable, frozen dataclass)
+        assert s.playwright_mcp_extra_args == ()
 
     def test_custom_playwright_args(self, monkeypatch):
         self._set_env(monkeypatch, {"PLAYWRIGHT_MCP_EXTRA_ARGS": "--browser chromium --timeout 30000"})
         s = Settings.from_env()
-        assert s.playwright_mcp_extra_args == ["--browser", "chromium", "--timeout", "30000"]
+        assert s.playwright_mcp_extra_args == ("--browser", "chromium", "--timeout", "30000")
+
+    def test_custom_playwright_args_quoted_path(self, monkeypatch):
+        """shlex.split must keep quoted paths with spaces as a single argument."""
+        self._set_env(monkeypatch, {"PLAYWRIGHT_MCP_EXTRA_ARGS": '--executable-path "/usr/bin/chromium browser"'})
+        s = Settings.from_env()
+        assert s.playwright_mcp_extra_args == ("--executable-path", "/usr/bin/chromium browser")
 
     def test_missing_single_var(self, monkeypatch):
         self._set_env(monkeypatch)

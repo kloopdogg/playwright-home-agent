@@ -57,8 +57,11 @@ async def _run(settings: Settings) -> None:
 
             while not shutting_down.is_set():
                 try:
-                    async for task, raw_msg in messaging.receive_tasks():
+                    async for task, complete in messaging.receive_tasks():
                         if shutting_down.is_set():
+                            # Cancel the lock-renewal task and leave the message
+                            # unacknowledged so the broker redelivers it after restart.
+                            await complete()
                             break
 
                         logger.info(
@@ -88,12 +91,11 @@ async def _run(settings: Settings) -> None:
                                 to=task.reply_to,
                                 error="Agent execution failed — see service logs for details",
                             )
-
-                        # Complete the message regardless of success/error so it
-                        # doesn't get redelivered (we already sent a response).
-                        receiver = raw_msg._receiver  # noqa: SLF001 — internal but needed
-                        if receiver is not None:
-                            await receiver.complete_message(raw_msg)
+                        finally:
+                            # Always complete the message (success or error) so it is
+                            # not redelivered.  The completion callback also cancels the
+                            # lock-renewal background task started in receive_tasks().
+                            await complete()
 
                 except Exception:
                     # Service Bus connectivity issue — log and retry after a pause.

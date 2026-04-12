@@ -7,19 +7,32 @@ Wants=network-online.target
 Type=simple
 User=playwright-agent
 WorkingDirectory=/opt/playwright-home-agent
-EnvironmentFile=/opt/playwright-home-agent/.env
+# The '-' prefix makes the file optional: if it is absent systemd proceeds and
+# Settings.from_env() will report the missing variables with a clear error.
+EnvironmentFile=-/opt/playwright-home-agent/.env
 ExecStart=/opt/playwright-home-agent/.venv/bin/python -m playwright_home_agent
 Restart=always
 RestartSec=10
+# Allow the current task to finish before a forced kill (default is 90 s).
+TimeoutStopSec=60
 
 # Hardening
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
+# PrivateTmp gives the service its own /tmp namespace, isolating Chromium temp
+# files from other services and satisfying the ProtectHome=read-only constraint
+# for Chromium's profile directory (pointed at /tmp via --user-data-dir below).
+PrivateTmp=true
 ReadWritePaths=/tmp
 
 # Ensure Node.js (for npx / @playwright/mcp) is on PATH
 Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/lib/node_modules/.bin
+# Default: point Chromium's profile into private /tmp (required by PrivateTmp=true).
+# systemd applies Environment= lines AFTER EnvironmentFile=, so if .env defines
+# PLAYWRIGHT_MCP_EXTRA_ARGS it will take precedence over this line.  Only override
+# in .env if you understand the implications for ProtectHome=read-only.
+Environment=PLAYWRIGHT_MCP_EXTRA_ARGS=--user-data-dir /tmp/playwright-profile
 
 [Install]
 WantedBy=multi-user.target

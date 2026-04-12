@@ -55,13 +55,13 @@ JSON body on the Service Bus message:
 }
 ```
 
-Required Service Bus message properties (set as application properties / message metadata):
+Required Service Bus message properties (set as message properties):
 - `CorrelationId` — unique ID for this request, used to match the response
-- `SenderId` — identifier of the calling service or client
+- `ReplyTo` — identifier of the calling service or client
 
 ### Outbound response
 
-The agent publishes to the shared response topic, echoing back both `CorrelationId` and `SenderId` as application properties so each sender's subscription filter can select only its own messages.
+The agent publishes to the shared response topic, echoing back both `CorrelationId` and `ReplyTo` as message properties so each sender's subscription filter can select only its own messages. `CorrelationId` is sent with the same property, and `ReplyTo` value is sent on the `To` property to be routed back to the original sender.
 
 JSON body:
 ```json
@@ -85,12 +85,13 @@ On failure:
 
 Each sender creates its own subscription on the response topic with a SQL filter, for example:
 ```
-SenderId = 'my-service'
+To = 'sender-service'
 ```
 
-The agent echoes the inbound `SenderId` and `CorrelationId` back as application properties on every outbound message. This means:
+The agent echoes the inbound `ReplyTo` and `CorrelationId` back as message properties on every outbound message. This means:
 - The response topic is shared by all senders
 - No per-sender reply topics or dynamic routing are needed
+- The inbound `ReplyTo` value is sent on the outbound `To` property
 - Callers correlate responses to their original request using `CorrelationId`
 
 ## Project Structure (intended)
@@ -123,15 +124,15 @@ SERVICEBUS_TASK_SUBSCRIPTION=<subscription-name>
 SERVICEBUS_RESPONSE_TOPIC=<outbound-topic-name>
 ```
 
-Authentication uses `DefaultAzureCredential` — no connection strings needed when running on Azure or with managed identity. For local dev, `az login` or a service principal in `.env` works.
 Authentication uses a chained Azure credential: first `EnvironmentCredential`, then `AzureCliCredential` (see code). No connection strings are needed when running on Azure or with managed identity. For local dev, `az login` or a service principal in `.env` works.
+
 ## Development Notes
 
 - Do **not** commit `.env` files — use `.env.example` as a template.
 - The Playwright MCP server launches as a subprocess (stdio transport). Ensure `@playwright/mcp` and the Playwright browsers are installed on the target machine before running.
 - For ARM64 (Raspberry Pi 4), verify that Playwright's bundled Chromium supports the architecture — using system Chromium may be needed instead.
-- Lock renewal for Service Bus messages should be handled for tasks that may take longer than the default lock duration (60s).
-- MAF's `MCPStdioTool` requires `pip install mcp --pre` in addition to `agent-framework`.
+- Service Bus message lock renewal is implemented in `messaging.py` via a background `asyncio` task that renews every 30 s (well within the default 60 s lock duration).
+- MAF's `MCPStdioTool` requires `pip install mcp` in addition to `agent-framework`.
 
 ## Model Provider
 
@@ -144,4 +145,4 @@ The agent uses a chained Azure credential for authentication:
 1. `EnvironmentCredential` (for service principal, managed identity, or .env)
 2. `AzureCliCredential` (for local development with `az login`)
 
-This is implemented using `ChainedTokenCredential` from `azure.identity`.
+This is implemented using `ChainedTokenCredential` from `azure.identity.aio` (the async version) so that token acquisition never blocks the event loop.
