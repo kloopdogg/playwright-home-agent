@@ -150,9 +150,12 @@ playwright-home-agent/
 │       ├── __init__.py
 │       ├── __main__.py           # python -m entry point
 │       ├── main.py               # async service loop, signal handling
-│       ├── agent.py              # MAF agent + Playwright MCP wiring
+│       ├── agent.py              # MAF agent, SkillsProvider, MCPStdioTool
 │       ├── messaging.py          # Service Bus receive/send, message models
-│       └── config.py             # settings from environment variables
+│       ├── config.py             # settings from environment variables
+│       └── skills/
+│           └── spa-screen-scraping/
+│               └── SKILL.md      # MAF skill: SPA scraping sequence and recovery steps
 ├── tests/
 │   ├── test_config.py
 │   └── test_messaging.py

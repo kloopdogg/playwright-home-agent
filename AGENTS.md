@@ -12,8 +12,7 @@ This file provides context for AI coding agents (and developers) working on the 
 
 | Package | Purpose |
 |---|---|
-| `agent-framework --pre` | Microsoft Agent Framework (MAF) — agent orchestration |
-| `mcp --pre` | MCP client support (`MCPStdioTool` for local Playwright MCP) |
+| `agent-framework` | Microsoft Agent Framework (MAF) — agent orchestration, `MCPStdioTool`, `SkillsProvider` |
 | `azure-servicebus` | Azure Service Bus receive/send |
 | `azure-identity` | Azure credential management (`ChainedTokenCredential` with `EnvironmentCredential` and `AzureCliCredential`) |
 | `python-dotenv` | Load `.env` for local development |
@@ -35,6 +34,7 @@ Azure Service Bus
   │       │
   │       ▼
   │   MAF Agent (agent_framework)
+  │   ├── SkillsProvider → skills/spa-screen-scraping/SKILL.md
   │   └── MCPStdioTool → @playwright/mcp (headless Chromium subprocess)
   │       │
   │       ▼
@@ -58,6 +58,7 @@ JSON body on the Service Bus message:
 Required Service Bus message properties (set as message properties):
 - `CorrelationId` — unique ID for this request, used to match the response
 - `ReplyTo` — identifier of the calling service or client
+- `Label/Subject` - `playwright-task` to be routed to the 'playwright-tasks' subscription
 
 ### Outbound response
 
@@ -66,9 +67,8 @@ The agent publishes to the shared response topic, echoing back both `Correlation
 JSON body:
 ```json
 {
-  "result": "Agent's natural language response (may include markdown or JSON)",
   "status": "success",
-  "correlation_id": "<echoed from inbound CorrelationId>"
+  "result": "Agent's natural language response (may include markdown or JSON)"
 }
 ```
 
@@ -76,8 +76,7 @@ On failure:
 ```json
 {
   "status": "error",
-  "error": "Description of what went wrong",
-  "correlation_id": "<echoed from inbound CorrelationId>"
+  "error": "Description of what went wrong"
 }
 ```
 
@@ -106,15 +105,19 @@ playwright-home-agent/
 │   └── playwright_home_agent/
 │       ├── __init__.py
 │       ├── main.py           # entry point, async service loop
-│       ├── agent.py          # MAF agent setup, MCPStdioTool wiring
+│       ├── agent.py          # MAF agent setup, SkillsProvider, MCPStdioTool
 │       ├── messaging.py      # Azure Service Bus receive/send helpers
-│       └── config.py         # settings loaded from env vars
+│       ├── config.py         # settings loaded from env vars
+│       └── skills/
+│           └── spa-screen-scraping/
+│               └── SKILL.md  # MAF skill: SPA scraping tool sequence and recovery steps
 ├── tests/
 └── playwright-home-agent.service   # systemd unit file
 ```
 
 ## Environment Variables
 
+Required:
 ```
 FOUNDRY_PROJECT_ENDPOINT=https://<your-resource>.services.ai.azure.com/api/projects/Shared
 FOUNDRY_MODEL=<model-deployment-name>
@@ -122,6 +125,13 @@ SERVICEBUS_NAMESPACE=<your-namespace>.servicebus.windows.net
 SERVICEBUS_TASK_TOPIC=<inbound-topic-name>
 SERVICEBUS_TASK_SUBSCRIPTION=<subscription-name>
 SERVICEBUS_RESPONSE_TOPIC=<outbound-topic-name>
+```
+
+Optional (with defaults):
+```
+FOUNDRY_API_VERSION=2024-12-01-preview   # Azure OpenAI API version
+PLAYWRIGHT_MCP_COMMAND=npx               # command used to launch the MCP server
+PLAYWRIGHT_MCP_EXTRA_ARGS=               # extra flags passed to @playwright/mcp (e.g. --executable-path /usr/bin/chromium)
 ```
 
 Authentication uses a chained Azure credential: first `EnvironmentCredential`, then `AzureCliCredential` (see code). No connection strings are needed when running on Azure or with managed identity. For local dev, `az login` or a service principal in `.env` works.
@@ -132,7 +142,8 @@ Authentication uses a chained Azure credential: first `EnvironmentCredential`, t
 - The Playwright MCP server launches as a subprocess (stdio transport). Ensure `@playwright/mcp` and the Playwright browsers are installed on the target machine before running.
 - For ARM64 (Raspberry Pi 4), verify that Playwright's bundled Chromium supports the architecture — using system Chromium may be needed instead.
 - Service Bus message lock renewal is implemented in `messaging.py` via a background `asyncio` task that renews every 30 s (well within the default 60 s lock duration).
-- MAF's `MCPStdioTool` requires `pip install mcp` in addition to `agent-framework`.
+- `MCPStdioTool` and `SkillsProvider` are both part of `agent-framework` — no extra `mcp` package install is needed.
+- Scraping instructions live in `src/playwright_home_agent/skills/spa-screen-scraping/SKILL.md`. The agent loads this skill on demand via the MAF `SkillsProvider` context provider; edit `SKILL.md` to tune extraction behavior without touching Python code.
 
 ## Model Provider
 

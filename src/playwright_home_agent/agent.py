@@ -3,43 +3,25 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_framework import Agent, MCPStdioTool
+from agent_framework import Agent, MCPStdioTool, SkillsProvider
 from agent_framework.foundry import FoundryChatClient
 from azure.identity.aio import AzureCliCredential, ChainedTokenCredential, EnvironmentCredential
 
 if TYPE_CHECKING:
     from .config import Settings
 
+_SKILLS_DIR = Path(__file__).parent / "skills"
+
 logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """\
-You are a web reading/scraping assistant. You have access to a headless web browser
-via the Playwright MCP tools.
-
-When you receive a task you will be given:
-  - A starting URL to navigate to.
-  - A natural-language instruction describing what information to extract or
-    what action to perform on the page.
-
-Guidelines:
-  1. Navigate to the URL first, then carry out the instruction.
-  2. After navigation, use Playwright's waitForLoadState or waitForSelector to
-     confirm the page is ready before extracting content. Only fall back to a
-     timed wait if the page gives no other signal that it has finished loading.
-  3. Be concise — return only the requested information.
-  4. If the page requires interaction (clicking, scrolling, filling forms),
-     use the appropriate Playwright tools.
-  5. If the task cannot be completed (page blocked, element not found, etc.),
-     explain clearly what went wrong.
-  6. When the result is structured data, prefer returning JSON or a markdown
-     table. For free-form answers, use plain text.
-  7. If results are not found and a search feature is available, try searching
-     for relevant keywords on the page before giving up.
-  8. If the instruction is ambiguous, make a reasonable guess based on the URL
-     and any page content you can access, but note the ambiguity in your response."""
-
+You are a web scraping assistant with access to a headless browser via Playwright MCP tools.
+You receive a URL and a plain-language instruction.
+Use the spa-screen-scraping skill for every task.
+"""
 
 class PlaywrightAgent:
     """Manages the MAF agent and its Playwright MCP tool lifecycle (subprocess pattern)."""
@@ -59,6 +41,8 @@ class PlaywrightAgent:
             "@playwright/mcp",
             "--isolated",
             "--headless",
+            "--user-agent",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
             *self._settings.playwright_mcp_extra_args,
         ]
         self._mcp_tool = MCPStdioTool(
@@ -70,14 +54,17 @@ class PlaywrightAgent:
                 "to be used for web reading/scraping tasks."
             ),
             load_prompts=False,
+            allowed_tools=["browser_wait_for_load_state", "browser_navigate", "browser_snapshot", "browser_click", "browser_fill", "browser_evaluate"],
         )
         await self._mcp_tool.__aenter__()
         try:
             client = FoundryChatClient(credential=self._credential)
+            skills_provider = SkillsProvider(skill_paths=_SKILLS_DIR)
             self._agent = Agent(
                 client=client,
                 name="PlaywrightAgent",
                 instructions=SYSTEM_PROMPT,
+                context_providers=[skills_provider],
             )
             await self._agent.__aenter__()
         except BaseException as exc:

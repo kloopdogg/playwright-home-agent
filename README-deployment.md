@@ -96,7 +96,7 @@ sudo nano /opt/playwright-home-agent/.env
 
 ## Authentication
 
-The service uses `DefaultAzureCredential` to authenticate with both Azure OpenAI and Azure Service Bus. On a headless Pi, the recommended approach is a **service principal** with environment variables.
+The service authenticates using `ChainedTokenCredential(EnvironmentCredential(), AzureCliCredential())` for both Azure OpenAI and Azure Service Bus. On a headless Pi, the recommended approach is a **service principal** with environment variables.
 
 ### Create a service principal (one-time, from any machine with `az` access)
 
@@ -191,4 +191,4 @@ Install system Chromium (`sudo apt-get install chromium-browser`) and set `PLAYW
 Verify the service principal credentials in `.env` are correct and that the principal has been granted `Azure Service Bus Data Owner` on the namespace and `Cognitive Services OpenAI User` on the OpenAI resource.
 
 **Agent times out on complex pages**
-Long-running tasks may exceed the Service Bus message lock duration (default 60s). The message lock renewal is planned but not yet implemented — for now, increase the lock duration on the subscription in the Azure portal.
+Long-running tasks may exceed the Service Bus message lock duration (default 60s). The service automatically renews the message lock every 30s via a background task in `messaging.py`, well within the default 60s duration. If tasks routinely exceed several minutes, consider increasing the lock duration on the subscription in the Azure portal as a further safeguard.
