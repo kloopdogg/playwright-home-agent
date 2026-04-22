@@ -208,3 +208,7 @@ __marimo__/
 
 .playwright-mcp/
 docs/
+
+# Claude Code
+.claude/
+.github/skills/
