@@ -19,20 +19,19 @@ TimeoutStopSec=60
 # Hardening
 NoNewPrivileges=true
 ProtectSystem=strict
-ProtectHome=read-only
-# PrivateTmp gives the service its own /tmp namespace, isolating Chromium temp
-# files from other services and satisfying the ProtectHome=read-only constraint
-# for Chromium's profile directory (pointed at /tmp via --user-data-dir below).
+ProtectHome=true
+# PrivateTmp gives the service its own /tmp namespace for Chromium temp files
 PrivateTmp=true
 ReadWritePaths=/tmp
 
 # Ensure Node.js (for npx / @playwright/mcp) is on PATH
 Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/lib/node_modules/.bin
-# Default: point Chromium's profile into private /tmp (required by PrivateTmp=true).
-# systemd applies Environment= lines AFTER EnvironmentFile=, so if .env defines
-# PLAYWRIGHT_MCP_EXTRA_ARGS it will take precedence over this line.  Only override
-# in .env if you understand the implications for ProtectHome=read-only.
-Environment=PLAYWRIGHT_MCP_EXTRA_ARGS=--user-data-dir /tmp/playwright-profile
+# Point to service user's home for Chromium cache and npm
+Environment="HOME=/home/playwright-agent"
+Environment="npm_config_cache=/home/playwright-agent/.npm"
+Environment="NPM_CONFIG_CACHE=/home/playwright-agent/.npm"
+# Use system Chromium (required for ARM64 - do not change)
+Environment=PLAYWRIGHT_MCP_EXTRA_ARGS=--executable-path /usr/bin/chromium-browser
 
 [Install]
 WantedBy=multi-user.target
