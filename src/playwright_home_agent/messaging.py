@@ -101,7 +101,8 @@ def _build_response_message(
     error: str | None = None,
 ) -> ServiceBusMessage:
     """Create a Service Bus message for the response topic."""
-    status = "success" if error is None else "error"
+    result_data = json.loads(result) if result is not None else None
+    status = "success" if error is None and result_data is not None and result_data["status"] == "success" else "error"
     payload: dict = {
         "status": status,
         "correlation_id": correlation_id,

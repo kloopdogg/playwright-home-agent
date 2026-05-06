@@ -16,10 +16,8 @@ RestartSec=10
 # Allow the current task to finish before a forced kill (default is 90 s).
 TimeoutStopSec=60
 
-# Hardening
+# Hardening (minimal - snap chromium needs relaxed restrictions on ARM64)
 NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
 # PrivateTmp gives the service its own /tmp namespace for Chromium temp files
 PrivateTmp=true
 ReadWritePaths=/tmp
@@ -30,8 +28,10 @@ Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/lib/node_modules/.bin
 Environment="HOME=/home/playwright-agent"
 Environment="npm_config_cache=/home/playwright-agent/.npm"
 Environment="NPM_CONFIG_CACHE=/home/playwright-agent/.npm"
-# Use system Chromium (required for ARM64 - do not change)
-Environment=PLAYWRIGHT_MCP_EXTRA_ARGS=--executable-path /usr/bin/chromium-browser
+# Playwright browser launch arguments (required for snap chromium)
+Environment="PLAYWRIGHT_CHROMIUM_ARGS=--no-sandbox --disable-setuid-sandbox --disable-dev-shm-usage"
+# Use system Chromium (snap version on ARM64 Ubuntu 22.04)
+Environment="PLAYWRIGHT_MCP_EXTRA_ARGS=--executable-path /usr/bin/chromium-browser"
 
 [Install]
 WantedBy=multi-user.target
